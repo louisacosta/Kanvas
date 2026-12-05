@@ -1,6 +1,8 @@
 # Kanvas
 
-A small card board you host yourself: boards, color-coded lists, and cards with labels, checklists, and due dates. Run it on your tailnet and everyone who opens it is signed in by Tailscale, so every card shows who added, edited, or moved it. Carry it on a USB drive and run it on any Windows, Mac, or Linux computer. No accounts, no passwords, no dependencies beyond Node.
+Kanvas is a card board for small teams that would rather run their own. Put it on a machine in your tailnet and Tailscale signs everyone in, so each card records who added it, who edited it, and who moved it. Or unzip it onto a USB drive: it carries its own copy of Node and starts with a double-click on Windows, macOS, or Linux.
+
+Cards have labels, a checklist, a priority, start and due dates, an assignee, and a cover color. Changes show up in every open tab as they happen. Deleted cards, lists, and boards go to a trash you can restore from, and a board can only be deleted after you type its name. Everything lives in one JSON file that you back up by copying it.
 
 ## What it does
 
