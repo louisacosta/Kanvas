@@ -1,0 +1,35 @@
+# systemd service for running Kanvas on a Linux server.
+#
+#   sudo cp -r kanvas-<version> /opt/kanvas
+#   sudo cp /opt/kanvas/deploy/kanvas.service /etc/systemd/system/
+#   sudo systemctl enable --now kanvas
+#   sudo tailscale serve --bg 3000        # share it on your tailnet (survives reboots)
+#
+# Boards are kept in /var/lib/kanvas. If node isn't at /usr/bin/node, fix ExecStart (`which node`).
+[Unit]
+Description=Kanvas card board
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/kanvas/server.js
+Environment=HOST=127.0.0.1 PORT=3000 DATA_DIR=/var/lib/kanvas NODE_ENV=production
+Restart=on-failure
+RestartSec=3
+
+# Runs as a throwaway user with no access beyond its own data folder.
+DynamicUser=yes
+StateDirectory=kanvas
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

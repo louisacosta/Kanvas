@@ -1,0 +1,11 @@
+# Your boards and secrets
+data/
+.env
+
+# Build output (USB folder, downloaded Node binaries)
+dist/
+
+# Local tooling
+node_modules/
+.claude/
+.DS_Store

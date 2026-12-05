@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kanvas</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/theme.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#board">Skip to board</a>
+  <header class="top">
+    <span class="wordmark">Kanvas</span>
+    <nav class="boards" aria-label="Boards">
+      <label for="board-select" class="sr-only">Current board</label>
+      <select id="board-select" hidden></select>
+      <button type="button" id="new-board-btn" class="btn ghost">New board</button>
+      <button type="button" id="trash-btn" class="btn ghost" aria-pressed="false">Trash</button>
+    </nav>
+    <div class="top-end">
+      <span id="live" class="live" role="status"></span>
+      <span id="me" class="me"></span>
+      <button type="button" id="theme-btn" class="btn ghost"></button>
+    </div>
+  </header>
+
+  <main id="board" tabindex="-1">
+    <p class="state-msg">Loading your boards…</p>
+  </main>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <dialog id="card-dialog" aria-labelledby="dlg-title-label">
+    <form id="card-form" method="dialog">
+      <div class="dlg-band">
+        <span id="dlg-where"></span>
+        <button type="button" class="icon-btn on-band" id="dlg-close" aria-label="Close card">
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+        </button>
+      </div>
+      <div class="dlg-body">
+        <label id="dlg-title-label" for="dlg-title">Title</label>
+        <input id="dlg-title" name="title" required maxlength="200" autocomplete="off">
+
+        <div class="sect" role="group" aria-labelledby="dlg-labels-h">
+          <div class="sect-head">
+            <span id="dlg-labels-h" class="sect-title">Labels</span>
+            <button type="button" class="btn link" id="dlg-label-manage" aria-pressed="false">Edit labels</button>
+          </div>
+          <div id="dlg-labels" class="chips"></div>
+          <div id="dlg-label-new"></div>
+        </div>
+
+        <label for="dlg-notes">Notes</label>
+        <textarea id="dlg-notes" name="notes" rows="4" maxlength="5000"></textarea>
+
+        <div class="sect" role="group" aria-labelledby="dlg-check-h">
+          <div class="sect-head">
+            <span id="dlg-check-h" class="sect-title">Checklist</span>
+            <span id="dlg-check-progress" class="progress-text"></span>
+          </div>
+          <div id="dlg-check-bar" class="bar" hidden><span></span></div>
+          <ul id="dlg-checklist" class="checklist"></ul>
+          <div class="check-add">
+            <label for="dlg-check-new" class="sr-only">New checklist item</label>
+            <input id="dlg-check-new" maxlength="200" autocomplete="off" placeholder="Add an item">
+            <button type="button" class="btn ghost" id="dlg-check-add">Add item</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="dlg-start">Start date</label>
+            <input id="dlg-start" name="start" type="date">
+          </div>
+          <div class="field">
+            <label for="dlg-due">Due date</label>
+            <input id="dlg-due" name="due" type="date">
+          </div>
+          <div class="field">
+            <label for="dlg-priority">Priority</label>
+            <select id="dlg-priority" name="priority">
+              <option value="">None</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="dlg-assignee">Assigned to</label>
+            <input id="dlg-assignee" name="assignee" maxlength="80" autocomplete="off" list="dlg-people" placeholder="Nobody yet">
+            <datalist id="dlg-people"></datalist>
+          </div>
+          <div class="field cover-field" role="group" aria-labelledby="dlg-cover-h">
+            <span id="dlg-cover-h" class="sect-title">Cover color</span>
+            <div id="dlg-cover" class="cover-swatches"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="dlg-list">List</label>
+            <select id="dlg-list" name="list"></select>
+          </div>
+          <div class="field">
+            <label for="dlg-pos">Position</label>
+            <select id="dlg-pos" name="pos"></select>
+          </div>
+        </div>
+
+        <p id="dlg-meta" class="meta"></p>
+        <p id="dlg-error" class="field-error" role="alert" hidden></p>
+
+        <div class="dlg-actions">
+          <div id="dlg-delete-zone">
+            <button type="button" class="btn danger-text" id="dlg-delete">Delete card</button>
+          </div>
+          <div class="dlg-save">
+            <button type="button" class="btn ghost" id="dlg-cancel">Cancel</button>
+            <button type="submit" class="btn solid" id="dlg-save" value="save">Save card</button>
+          </div>
+        </div>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

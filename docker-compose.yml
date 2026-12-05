@@ -1,0 +1,27 @@
+# Kanvas on your tailnet. The app has no ports of its own: it shares the Tailscale
+# container's network and is reachable only at https://kanvas.<your-tailnet>.ts.net
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: kanvas           # becomes the machine name on your tailnet
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+    restart: unless-stopped
+
+  kanvas:
+    build: .
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    volumes:
+      - kanvas-data:/data
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  kanvas-data:
