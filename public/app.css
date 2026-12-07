@@ -309,3 +309,20 @@ dialog::backdrop { background: rgb(10 12 16 / .55); }
   * { scroll-behavior: auto !important; transition: none !important; }
   .btn:active:not(:disabled) { transform: none; }
 }
+
+/* Filter bar: plain controls on the floor, so the lane bands stay the loudest thing on the board. */
+.filter {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+}
+.filter .field { display: flex; flex-direction: column; gap: 4px; flex: 0 1 180px; min-width: 0; }
+.filter .field.grow { flex: 1 1 240px; max-width: 380px; }
+.filter .key-hint { font-weight: 400; color: var(--muted); }
+kbd { font: inherit; font-size: .8rem; font-weight: 650; border: 1px solid var(--edge); border-radius: 3px; padding: 0 5px; }
+.filter-status { flex: 1 1 100%; margin: 0; font-size: .9rem; color: var(--muted); }
+.filter-status:empty { display: none; }
+@media (max-width: 560px) {
+  .filter .field, .filter .field.grow { flex: 1 1 45%; max-width: none; }
+  .filter .field.grow { flex-basis: 100%; }
+  .filter .key-hint { display: none; }
+}

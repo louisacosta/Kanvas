@@ -11,7 +11,8 @@ Cards have labels, a checklist, a priority, start and due dates, an assignee, an
 - Add a card in one line, or press "Add details" to fill everything in before it lands on the board.
 - Labels belong to a board: make them from any card, pick a color, and delete them under "Edit labels".
 - Drag cards between lists with a mouse. On a phone or keyboard, open a card and pick its list and position.
-- Live: changes from anyone appear in every open tab as they happen.
+- Filter a board by text, label, person, or due date. Press `/` to jump to the filter.
+- Live: changes from anyone appear in every open tab as they happen. If two people edit the same card, each keeps the fields they changed.
 - Who did what: through `tailscale serve`, each change records the person's Tailscale login.
 - A trash for deleted cards, lists, and boards, so nothing is gone until someone deletes it forever.
 - Light and dark themes, following your system until you pick one.
@@ -109,6 +110,7 @@ npm start -- --open --tailscale # also open the browser and share it on your tai
 | `PORT` | first free from 3000 | Port to listen on. If set and taken, Kanvas says so and stops |
 | `HOST` | `127.0.0.1` | Address to listen on. Leave it on loopback when using Tailscale |
 | `DATA_DIR` | `./data` | Where `board.json` lives |
+| `ALLOWED_HOSTS` | none | Extra names Kanvas answers to, separated by commas, for when you put it behind your own domain |
 | `TRUST_TAILSCALE_HEADERS` | `true` | Set to `false` to ignore Tailscale identity |
 | `--open` or `OPEN_BROWSER=1` | off | Open the board in the default browser on start |
 | `--tailscale` or `TAILSCALE_SERVE=1` | off | Share it on your tailnet with `tailscale serve` while it runs |
@@ -116,6 +118,8 @@ npm start -- --open --tailscale # also open the browser and share it on your tai
 ## How sign-in works
 
 `tailscale serve` forwards each request from loopback and adds `Tailscale-User-Login` and `Tailscale-User-Name` headers for the person on the other end. Kanvas reads those headers only on loopback connections, so someone who reaches the port another way can't pretend to be someone else. Requests from tagged devices (servers, not people) carry no identity and show as "someone off Tailscale".
+
+Kanvas only answers requests addressed to `localhost`, an IP address, or a `.ts.net` name, so a web page can't point its own domain at your machine and reach the board through your browser. If you serve it under another name, list that name in `ALLOWED_HOSTS`.
 
 Everyone on the tailnet who can reach the machine can edit every board. To limit who can open it, use a Tailscale access rule (ACL or grant) for the `kanvas` machine.
 
@@ -132,7 +136,7 @@ The trash lives in `data/board.json` with everything else and is kept until some
 
 ## Not included
 
-Comments, attachments, filtering by label or person, per-board permissions, and undo for edits.
+Comments, attachments, per-board permissions, and undo for edits.
 
 ## How it's built
 

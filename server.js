@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { isIP } from "node:net";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, "public");
@@ -24,10 +25,25 @@ const TAILSCALE_SERVE = ARGS.has("--tailscale") || process.env.TAILSCALE_SERVE =
 // Only trust them on loopback connections, so nobody on the LAN can forge them.
 const TRUST_TS = process.env.TRUST_TAILSCALE_HEADERS !== "false";
 
+// Which names this server answers to. Without this check a web page could point its own domain at
+// 127.0.0.1 (DNS rebinding) and read or edit the board through a visitor's browser. IP addresses
+// can't be rebound, so they always pass; names must be localhost, a tailnet name, or listed here.
+const ALLOWED_HOSTS = new Set((process.env.ALLOWED_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+function hostAllowed(header) {
+  let name;
+  try { name = new URL(`http://${header}`).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return false; }
+  return isIP(name) !== 0 || name === "localhost" || name.endsWith(".localhost") || name.endsWith(".ts.net") || ALLOWED_HOSTS.has(name);
+}
+
 const LANE_COLORS = ["vermilion", "cobalt", "forest", "plum", "ochre", "teal", "slate"];
 const MAX = { name: 80, title: 200, notes: 5000, label: 30, labels: 40, item: 200, items: 60, assignee: 80 };
 const PRIORITIES = ["low", "medium", "high", "urgent"];
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// A real calendar date, so "2026-02-31" is refused rather than shown as "Invalid Date".
+function isDate(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(v + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 let state = { version: 0, boards: [], trash: [] };
 
@@ -95,13 +111,16 @@ function findCard(board, id) {
 const clampIndex = (i, len) => Math.max(0, Math.min(Number.isInteger(i) ? i : len, len));
 
 // Optional card details, shared by create and update. Only fields present in the request change.
-function cardFields(card, op, board) {
+// Everything is checked on a copy first, so a request that fails changes nothing.
+function cardFields(target, op, board) {
+  const card = { ...target };
+  if (op.title !== undefined) card.title = text(op.title, MAX.title, "Card title");
   if (op.notes !== undefined) {
     if (typeof op.notes !== "string" || op.notes.length > MAX.notes) throw new BadRequest(`Notes are longer than ${MAX.notes} characters`);
     card.notes = op.notes;
   }
   for (const k of ["start", "due"]) if (op[k] !== undefined) {
-    if (op[k] !== null && !DATE.test(op[k])) throw new BadRequest(`${k === "due" ? "Due" : "Start"} date must be a date`);
+    if (op[k] !== null && !isDate(op[k])) throw new BadRequest(`${k === "due" ? "Due" : "Start"} date must be a date`);
     card[k] = op[k];
   }
   if (card.start && card.due && card.start > card.due) throw new BadRequest("The start date is after the due date");
@@ -125,12 +144,12 @@ function cardFields(card, op, board) {
   if (op.checklist !== undefined) {
     if (!Array.isArray(op.checklist)) throw new BadRequest("Checklist must be a list");
     if (op.checklist.length > MAX.items) throw new BadRequest(`A checklist can have up to ${MAX.items} items`);
-    card.checklist = op.checklist.map((it) => ({
-      id: typeof it.id === "string" && it.id.length <= 40 ? it.id : randomUUID(),
-      text: text(it.text, MAX.item, "Checklist item"),
-      done: it.done === true,
-    }));
+    card.checklist = op.checklist.map((it) => {
+      if (!it || typeof it !== "object") throw new BadRequest("Checklist items must have text");
+      return { id: typeof it.id === "string" && it.id.length <= 40 ? it.id : randomUUID(), text: text(it.text, MAX.item, "Checklist item"), done: it.done === true };
+    });
   }
+  Object.assign(target, card);
 }
 
 // The client must send the board's name back, so a stray click or request can't delete one.
@@ -171,6 +190,7 @@ function restore(t) {
 }
 
 function apply(op, who) {
+  if (!op || typeof op !== "object" || Array.isArray(op)) throw new BadRequest("Request must be a JSON object");
   const now = new Date().toISOString();
   const by = who.login;
   switch (op.type) {
@@ -196,11 +216,9 @@ function apply(op, who) {
     }
     case "list.update": {
       const list = findList(findBoard(op.boardId), op.listId);
+      if (op.color !== undefined && !LANE_COLORS.includes(op.color)) throw new BadRequest("Unknown lane color");
       if (op.name !== undefined) list.name = text(op.name, MAX.name, "List name");
-      if (op.color !== undefined) {
-        if (!LANE_COLORS.includes(op.color)) throw new BadRequest("Unknown lane color");
-        list.color = op.color;
-      }
+      if (op.color !== undefined) list.color = op.color;
       return {};
     }
     case "list.move": {
@@ -231,7 +249,6 @@ function apply(op, who) {
     case "card.update": {
       const board = findBoard(op.boardId);
       const { card } = findCard(board, op.cardId);
-      if (op.title !== undefined) card.title = text(op.title, MAX.title, "Card title");
       cardFields(card, op, board);
       card.updatedBy = by; card.updatedAt = now;
       return {};
@@ -316,8 +333,9 @@ async function readJson(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://x");
   try {
+    if (!hostAllowed(req.headers.host)) return send(res, 403, `Kanvas doesn't answer to "${req.headers.host}". Open it by its localhost, IP or tailnet address, or add this name to ALLOWED_HOSTS.`, "text/plain; charset=utf-8");
+    const url = new URL(req.url, "http://x");
     if (url.pathname === "/api/state" && req.method === "GET") return send(res, 200, { ...state, me: identity(req) });
 
     if (url.pathname === "/api/events" && req.method === "GET") {
@@ -331,7 +349,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/op" && req.method === "POST") {
       // Same-origin check: blocks other sites from posting into the board through a visitor's browser.
       const origin = req.headers.origin;
-      if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "Cross-site request refused" });
+      let originHost = null;
+      try { if (origin) originHost = new URL(origin).host; } catch {}
+      if (origin && originHost !== req.headers.host) return send(res, 403, { error: "Cross-site request refused" });
       const op = await readJson(req);
       const result = apply(op, identity(req));
       state.version++;
@@ -346,7 +366,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET") {
-      const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
+      let rel;
+      try { rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, ""); }
+      catch { return send(res, 404, "Not found", "text/plain"); }
       const file = path.join(PUBLIC, rel);
       if (!file.startsWith(PUBLIC + path.sep)) return send(res, 404, "Not found", "text/plain");
       try { return send(res, 200, await readFile(file), TYPES[path.extname(file)] || "application/octet-stream"); }

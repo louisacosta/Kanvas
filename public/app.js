@@ -77,8 +77,10 @@ function requestRender() {
   const host = !form && a && boardEl.contains(a) ? a.closest("[data-card], [data-trash], h1") : null;
   const hostSel = host && (host.dataset.card ? `[data-card="${CSS.escape(host.dataset.card)}"]` : host.dataset.trash ? `[data-trash="${CSS.escape(host.dataset.trash)}"]` : "h1");
   const btnText = host && a !== host ? a.textContent : null;
+  const filterCtl = !form && a?.id?.startsWith("flt-") ? a.id : null;
   render();
   refreshDialog();
+  if (filterCtl) document.getElementById(filterCtl)?.focus();
   if (hostSel && !dlg.open) {
     const h2 = boardEl.querySelector(hostSel);
     const el = h2 && (btnText == null ? h2 : [...h2.querySelectorAll("button")].find((b) => b.textContent === btnText));
@@ -112,10 +114,10 @@ function renderTop() {
     meEl.replaceChildren(h("span", { class: "local", title: "Open this through tailscale serve to have changes credited to you", text: "Not signed in through Tailscale" }));
   }
 }
-$("#board-select").addEventListener("change", (e) => { boardId = e.target.value; location.hash = boardId; resetUi(); render(); });
+$("#board-select").addEventListener("change", (e) => { boardId = e.target.value; location.hash = boardId; resetUi(); clearFilter(); render(); });
 $("#new-board-btn").addEventListener("click", () => { resetUi(); ui.creatingBoard = true; render(); });
 $("#trash-btn").addEventListener("click", () => { resetUi(); ui.showingTrash = true; render(); focusFirst(".trash h1"); });
-window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (state?.boards.some((b) => b.id === id)) { boardId = id; render(); } });
+window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (state?.boards.some((b) => b.id === id) && id !== boardId) { boardId = id; clearFilter(); render(); } });
 
 function themeLabel() {
   const t = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -140,6 +142,8 @@ function toast(msg) {
 const resetUi = () => (ui = { creatingBoard: false, openMenu: null, addingCardIn: null, addingList: false, renamingList: null, renamingBoard: false, confirmBoardDelete: false, showingTrash: false, armedPurge: null, armedEmpty: false });
 const board = () => state.boards.find((b) => b.id === boardId);
 const fmtDate = (iso) => new Date(iso + (iso.length === 10 ? "T00:00" : "")).toLocaleDateString(undefined, { month: "short", day: "numeric", year: iso.slice(0, 4) == new Date().getFullYear() ? undefined : "numeric" });
+// Today in the viewer's own time zone. toISOString() is UTC, which calls a card overdue hours early or late.
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const initialsOf = (s) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("");
 const person = (login) => (login ? login.split("@")[0] : "someone off Tailscale");
 
@@ -161,9 +165,102 @@ function render() {
       h("button", { type: "button", class: "btn danger-text", text: "Delete board", onclick: () => { ui.confirmBoardDelete = true; render(); focusFirst(".delete-board input"); } })),
     ui.confirmBoardDelete && renderDeleteBoard(b));
 
-  const lanes = h("div", { class: "lanes", role: "list", "aria-label": "Lists" }, b.lists.map((l, i) => renderLane(b, l, i)), renderAddList(b));
-  boardEl.replaceChildren(head, lanes);
+  if (filter.label && !(b.labels || []).some((l) => l.id === filter.label)) filter.label = "";
+  const keep = saveScroll();
+  boardEl.replaceChildren(...[head, (countCards(b.lists) > 0 || filterOn()) && renderFilter(b), buildLanes(b)].filter(Boolean));
+  restoreScroll(keep);
+  paintFilterStatus(b);
 }
+
+const buildLanes = (b) => h("div", { class: "lanes", role: "list", "aria-label": "Lists", "data-board": b.id }, b.lists.map((l, i) => renderLane(b, l, i)), renderAddList(b));
+
+/* The board is rebuilt on every change, anyone's. Put each list back where the person had scrolled it. */
+function saveScroll() {
+  const lanes = boardEl.querySelector(".lanes");
+  return lanes && { board: lanes.dataset.board, x: lanes.scrollLeft,
+    y: new Map([...lanes.querySelectorAll("[data-list]")].map((n) => [n.dataset.list, n.querySelector(".cards").scrollTop])) };
+}
+function restoreScroll(keep) {
+  const lanes = boardEl.querySelector(".lanes");
+  if (!keep || !lanes || keep.board !== lanes.dataset.board) return;
+  lanes.scrollLeft = keep.x;
+  for (const n of lanes.querySelectorAll("[data-list]")) { const y = keep.y.get(n.dataset.list); if (y) n.querySelector(".cards").scrollTop = y; }
+}
+
+/* ---------- filter ---------- */
+let filter = { q: "", label: "", person: "", due: "" };
+const clearFilter = () => (filter = { q: "", label: "", person: "", due: "" });
+const filterOn = () => Boolean(filter.q.trim() || filter.label || filter.person || filter.due);
+const dayFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
+
+function matches(b, c) {
+  if (filter.label && !c.labels?.includes(filter.label)) return false;
+  if (filter.person === "@none") { if (c.assignee) return false; }
+  else if (filter.person && c.assignee !== filter.person) return false;
+  const today = localDay();
+  if (filter.due === "overdue" && !(c.due && c.due < today)) return false;
+  if (filter.due === "today" && c.due !== today) return false;
+  if (filter.due === "week" && !(c.due && c.due >= today && c.due <= dayFromNow(6))) return false;
+  if (filter.due === "none" && c.due) return false;
+  const words = filter.q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [c.title, c.notes, c.assignee, ...(c.checklist || []).map((x) => x.text),
+    ...(b.labels || []).filter((l) => c.labels?.includes(l.id)).map((l) => l.name)].filter(Boolean).join("\n").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+const shownCards = (b, l) => (filterOn() ? l.cards.filter((c) => matches(b, c)) : l.cards);
+
+function renderFilter(b) {
+  const people = [...new Set(b.lists.flatMap((l) => l.cards.map((c) => c.assignee)).filter(Boolean))].sort();
+  if (filter.person && filter.person !== "@none" && filter.person !== me?.login && !people.includes(filter.person)) filter.person = "";
+  const pick = (key, label, opts) => {
+    const id = "flt-" + key;
+    return h("div", { class: "field" }, h("label", { for: id, text: label }),
+      h("select", { id, onchange: (e) => { filter[key] = e.target.value; render(); focusFirst("#" + id); } },
+        opts.map(([v, t]) => h("option", { value: v, text: t, selected: v === filter[key] }))));
+  };
+  const q = h("input", { id: "flt-q", type: "search", autocomplete: "off", placeholder: "Title, notes, label or person", value: filter.q, "aria-describedby": "flt-status",
+    oninput: (e) => { if (e.target.value === filter.q) return; filter.q = e.target.value; paintLanes(); },
+    onkeydown: (e) => { if (e.key === "Escape" && q.value) { e.preventDefault(); q.value = ""; filter.q = ""; paintLanes(); } } });
+  return h("form", { class: "filter", role: "search", "aria-label": "Filter cards", "data-key": "filter", onsubmit: (e) => e.preventDefault() },
+    h("div", { class: "field grow" },
+      h("label", { for: "flt-q" }, "Filter cards ", h("span", { class: "key-hint" }, "press ", h("kbd", { text: "/" }))),
+      q),
+    pick("label", "Label", [["", "Any label"], ...(b.labels || []).map((l) => [l.id, l.name])]),
+    pick("person", "Assigned to", [["", "Anyone"], ...(me?.login ? [[me.login, `Me (${person(me.login)})`]] : []),
+      ...people.filter((p) => p !== me?.login).map((p) => [p, person(p)]), ["@none", "Nobody"]]),
+    pick("due", "Due", [["", "Any time"], ["overdue", "Overdue"], ["today", "Today"], ["week", "In the next 7 days"], ["none", "No due date"]]),
+    h("button", { type: "button", class: "btn ghost", id: "flt-clear", text: "Clear filters", hidden: true, onclick: () => { clearFilter(); render(); focusFirst("#flt-q"); } }),
+    h("p", { id: "flt-status", class: "filter-status", role: "status" }));
+}
+
+function paintFilterStatus(b) {
+  const status = $("#flt-status"); if (!status) return;
+  const total = countCards(b.lists), shown = b.lists.reduce((n, l) => n + shownCards(b, l).length, 0);
+  status.textContent = !filterOn() ? "" : shown === 0 ? `No cards match. All ${plural(total, "card")} on this board are hidden.` : `Showing ${shown} of ${plural(total, "card")}.`;
+  $("#flt-clear").hidden = !filterOn();
+}
+
+// Typing in the filter redraws only the lists, so the field keeps its focus and caret.
+function paintLanes() {
+  const b = board(), old = boardEl.querySelector(".lanes");
+  if (!b || !old) return;
+  const keep = saveScroll();
+  old.replaceWith(buildLanes(b));
+  restoreScroll(keep);
+  paintFilterStatus(b);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || dlg.open) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  const q = $("#flt-q"); if (!q) return;
+  e.preventDefault(); q.focus(); q.select();
+});
+
+// A card due yesterday becomes overdue at midnight, not at the next change.
+let shownDay = localDay();
+setInterval(() => { if (localDay() !== shownDay) { shownDay = localDay(); requestRender(); } }, 60_000);
 
 /* Deleting a board takes typing its name, so a stray click or tap can't do it. */
 function renderDeleteBoard(b) {
@@ -276,11 +373,14 @@ function renderNewBoard(hasOthers) {
 
 function renderLane(b, l, i) {
   const menuOpen = ui.openMenu === l.id;
+  const shown = shownCards(b, l);
   const band = h("div", { class: "lane-band" },
     ui.renamingList === l.id
       ? h("div", { style: "flex:1;padding:6px 0" }, inlineForm({ key: "rename-list:" + l.id, label: "List name", value: l.name, submit: "Rename", onBand: true,
           onSubmit: async (v) => { await op({ type: "list.update", listId: l.id, name: v }); ui.renamingList = null; render(); }, onCancel: () => { ui.renamingList = null; render(); } }))
-      : [h("h2", { text: l.name }), h("span", { class: "count", "aria-label": `${l.cards.length} cards`, text: String(l.cards.length) })],
+      : [h("h2", { text: l.name }), filterOn()
+          ? h("span", { class: "count", "aria-label": `${shown.length} of ${plural(l.cards.length, "card")} shown`, text: `${shown.length} of ${l.cards.length}` })
+          : h("span", { class: "count", "aria-label": plural(l.cards.length, "card"), text: String(l.cards.length) })],
     h("div", { class: "menu-wrap" },
       h("button", { type: "button", class: "icon-btn on-band", "aria-label": `Options for ${l.name}`, "aria-expanded": String(menuOpen), "aria-haspopup": "true",
         onclick: () => { ui.openMenu = menuOpen ? null : l.id; render(); if (!menuOpen) focusFirst(`[data-menu="${l.id}"] button`); } },
@@ -288,14 +388,14 @@ function renderLane(b, l, i) {
       menuOpen && renderLaneMenu(b, l, i)));
 
   const cards = h("ul", { class: "cards", "aria-label": `Cards in ${l.name}` },
-    l.cards.length ? l.cards.map((c) => renderCard(b, l, c)) : h("li", { class: "empty", text: "No cards here yet." }));
+    shown.length ? shown.map((c) => renderCard(b, l, c)) : h("li", { class: "empty", text: l.cards.length ? "No cards here match the filter." : "No cards here yet." }));
   wireDrop(cards, b, l);
 
   const add = h("div", { class: "add-card" },
     ui.addingCardIn === l.id
       ? inlineForm({ key: "add-card:" + l.id, label: `New card in ${l.name}`, placeholder: "What needs doing?", submit: "Add card", multiline: true, keepOpen: true,
           extra: (field) => h("button", { type: "button", class: "btn ghost", text: "Add details", onclick: () => openNewCard(l.id, field.value.trim()) }),
-          onSubmit: async (v) => { await op({ type: "card.create", listId: l.id, title: v }); },
+          onSubmit: async (v) => { await op({ type: "card.create", listId: l.id, title: v }); if (filterOn() && !matches(b, { title: v })) toast(`Added "${v}". The filter is hiding it.`); },
           onCancel: () => { ui.addingCardIn = null; render(); } })
       : h("button", { type: "button", class: "btn", text: "+ Add a card", onclick: () => { ui.addingCardIn = l.id; render(); focusFirst(".add-card textarea"); } }));
 
@@ -335,7 +435,7 @@ function renderLaneMenu(b, l, i) {
 document.addEventListener("click", (e) => { if (ui.openMenu && !e.target.closest(".menu-wrap")) { ui.openMenu = null; render(); } });
 
 function renderCard(b, l, c) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const overdue = c.due && c.due < today;
   const labels = (b.labels || []).filter((x) => c.labels?.includes(x.id));
   const items = c.checklist || [];
@@ -384,9 +484,12 @@ function wireDrop(ul, b, l) {
   ul.addEventListener("drop", async (e) => {
     e.preventDefault();
     const id = e.dataTransfer.getData("text/x-card");
-    let index = dropIndex(ul, e.clientY);
+    const i = dropIndex(ul, e.clientY);
     clearDrop();
-    // dropIndex skips the dragged card, so the index is already its final position.
+    // dropIndex counts the cards on screen without the dragged one. With a filter on, some cards are
+    // hidden, so place the card next to the visible neighbour it was dropped beside.
+    const rest = l.cards.filter((c) => c.id !== id), seen = filterOn() ? rest.filter((c) => matches(b, c)) : rest;
+    const index = i < seen.length ? rest.indexOf(seen[i]) : seen.length ? rest.indexOf(seen.at(-1)) + 1 : rest.length;
     await op({ type: "card.move", cardId: id, toListId: l.id, index }).catch(() => render());
   });
 }
@@ -440,6 +543,7 @@ function renderAddList(b) {
 /* ---------- card dialog (edit an existing card, or add a new one with details) ---------- */
 const dlg = $("#card-dialog");
 let dlgCtx = null;     // { id } for an existing card, { newIn: listId } for a new one
+let base = null;       // the card as the server last had it; only fields that differ from this are saved
 let draft = null;      // labels, checklist and cover live here until Save
 let labelManage = false;
 let pendingFocus = null;
@@ -458,6 +562,18 @@ function dlgInfo() {
   return l ? { b, l, i: null, c: null } : null;
 }
 
+const FIELDS = { title: "#dlg-title", notes: "#dlg-notes", start: "#dlg-start", due: "#dlg-due", priority: "#dlg-priority", assignee: "#dlg-assignee" };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const snapshot = (c) => ({ title: c.title ?? "", notes: c.notes || "", start: c.start || null, due: c.due || null, priority: c.priority || null,
+  assignee: c.assignee || null, labels: [...(c.labels || [])].sort(), cover: c.cover || null,
+  checklist: (c.checklist || []).map(({ id, text, done }) => ({ id, text, done })) });
+function readDialog() {
+  const v = (k) => $(FIELDS[k]).value;
+  return { title: v("title").trim(), notes: v("notes"), start: v("start") || null, due: v("due") || null, priority: v("priority") || null,
+    assignee: v("assignee").trim() || null, labels: [...draft.labels].sort(), cover: draft.cover,
+    checklist: draft.checklist.map(({ id, text, done }) => ({ id, text, done })) };
+}
+
 const openCard = (id) => openDialog({ id });
 const openNewCard = (listId, title) => openDialog({ newIn: listId }, title);
 
@@ -474,6 +590,7 @@ function openDialog(ctx, title = "") {
   $("#dlg-check-new").value = "";
   $("#dlg-error").hidden = true;
   draft = { labels: new Set(c.labels || []), checklist: (c.checklist || []).map((x) => ({ ...x })), cover: c.cover || null, newLabel: null };
+  base = snapshot({ ...c, title: c.title ?? title });
   labelManage = false;
   $("#dlg-list").replaceChildren(...f.b.lists.map((l) => h("option", { value: l.id, text: l.name, selected: l.id === f.l.id })));
   fillPositions(f.l.id, f.i);
@@ -489,7 +606,20 @@ function refreshDialog() {
   if (!dlg.open) return;
   const f = dlgInfo();
   if (!f) { showDlgError(dlgCtx.id ? "Someone else deleted this card, so it can't be saved. Close to go back." : "Someone else deleted this list, so the card can't be added here."); return; }
+  if (f.c) followCard(f.c);
   renderLabels(); renderPeople(); paintDialog(f);
+}
+
+/* Someone else edited this card while it's open. Fields this person hasn't touched take the new value;
+   fields they have changed keep their version, and only those are sent on Save. */
+function followCard(c) {
+  const next = snapshot(c), mine = readDialog();
+  if (same(next, base)) return;
+  for (const k of Object.keys(FIELDS)) if (same(mine[k], base[k]) && !same(next[k], base[k])) $(FIELDS[k]).value = next[k] ?? "";
+  if (same(mine.labels, base.labels)) draft.labels = new Set(next.labels);
+  if (same(mine.cover, base.cover) && draft.cover !== next.cover) { draft.cover = next.cover; renderCover(); }
+  if (same(mine.checklist, base.checklist) && !same(next.checklist, base.checklist)) { draft.checklist = next.checklist.map((x) => ({ ...x })); renderChecklist(); }
+  base = next;
 }
 
 function paintDialog(f) {
@@ -654,19 +784,20 @@ $("#card-form").addEventListener("submit", async (e) => {
   const start = $("#dlg-start").value || null, due = $("#dlg-due").value || null;
   if (start && due && start > due) { showDlgError("The start date is after the due date."); $("#dlg-start").focus(); return; }
   addCheckItem(); // an item typed but not yet added still counts
-  const details = { title, notes: $("#dlg-notes").value, start, due, priority: $("#dlg-priority").value || null,
-    assignee: $("#dlg-assignee").value.trim() || null, labels: [...draft.labels], cover: draft.cover,
-    checklist: draft.checklist.map(({ id, text, done }) => ({ id, text, done })) };
+  const details = readDialog();
   const toList = $("#dlg-list").value, index = Number($("#dlg-pos").value);
   const save = $("#dlg-save"); save.disabled = true;
   try {
     if (!f.c) {
       const r = await op({ type: "card.create", listId: toList, index, ...details });
       pendingFocus = r.id;
+      if (filterOn() && !matches(f.b, details)) toast(`Added "${details.title}". The filter is hiding it.`);
       const quick = document.querySelector(`form[data-key="add-card:${CSS.escape(f.l.id)}"] textarea`);
       if (quick) quick.value = "";
     } else {
-      await op({ type: "card.update", cardId: f.c.id, ...details });
+      // Send only what this person changed, so someone else's edit to another field isn't undone.
+      const changed = Object.fromEntries(Object.entries(details).filter(([k, v]) => !same(v, base[k])));
+      if (Object.keys(changed).length) await op({ type: "card.update", cardId: f.c.id, ...changed });
       if (toList !== f.l.id || index !== f.i) await op({ type: "card.move", cardId: f.c.id, toListId: toList, index });
       pendingFocus = f.c.id;
     }
