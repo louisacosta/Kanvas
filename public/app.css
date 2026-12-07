@@ -326,3 +326,23 @@ kbd { font: inherit; font-size: .8rem; font-weight: 650; border: 1px solid var(-
   .filter .field.grow { flex-basis: 100%; }
   .filter .key-hint { display: none; }
 }
+
+/* Rendered notes: reading text on the card surface, with a thin edge so it doesn't pass for a text box. */
+.sect-head label { margin: 0; }
+#dlg-notes-hint { margin: 0; }
+.notes-view { border: 1px solid var(--edge); border-radius: var(--r); padding: 10px 12px; overflow-wrap: anywhere; }
+.notes-view > :first-child { margin-top: 0; }
+.notes-view > :last-child { margin-bottom: 0; }
+.notes-view p, .notes-view ul, .notes-view ol, .notes-view pre, .notes-view blockquote { margin: 0 0 10px; }
+.notes-view h3, .notes-view h4, .notes-view h5 { margin: 14px 0 6px; font-weight: 800; line-height: 1.2; }
+.notes-view h3 { font-size: 1.2rem; }
+.notes-view h4 { font-size: 1.05rem; }
+.notes-view h5 { font-size: .95rem; }
+.notes-view ul, .notes-view ol { padding-left: 22px; }
+.notes-view li + li { margin-top: 2px; }
+.notes-view a { color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.notes-view a:hover { text-decoration-thickness: 2px; }
+.notes-view code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .88em; background: var(--floor); padding: 1px 5px; border-radius: 3px; }
+.notes-view pre { background: var(--floor); padding: 10px 12px; border-radius: var(--r); overflow-x: auto; }
+.notes-view pre code { background: none; padding: 0; }
+.notes-view blockquote { padding-left: 12px; border-left: 3px solid var(--edge); color: var(--muted); }

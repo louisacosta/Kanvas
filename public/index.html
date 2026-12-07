@@ -52,8 +52,15 @@
           <div id="dlg-label-new"></div>
         </div>
 
-        <label for="dlg-notes">Notes</label>
-        <textarea id="dlg-notes" name="notes" rows="4" maxlength="5000"></textarea>
+        <div class="sect">
+          <div class="sect-head">
+            <label for="dlg-notes" id="dlg-notes-label">Notes</label>
+            <button type="button" class="btn link" id="dlg-notes-toggle">Preview</button>
+          </div>
+          <textarea id="dlg-notes" name="notes" rows="5" maxlength="5000" aria-describedby="dlg-notes-hint"></textarea>
+          <p id="dlg-notes-hint" class="hint">Markdown works here: **bold**, *italic*, [link text](https://example.com), lists starting with - or 1., and # headings.</p>
+          <div id="dlg-notes-view" class="notes-view" role="region" aria-labelledby="dlg-notes-label" hidden></div>
+        </div>
 
         <div class="sect" role="group" aria-labelledby="dlg-check-h">
           <div class="sect-head">

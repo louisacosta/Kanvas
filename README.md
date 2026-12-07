@@ -7,7 +7,7 @@ Cards have labels, a checklist, a priority, start and due dates, an assignee, an
 ## What it does
 
 - Boards, each with lists you can rename, recolor (7 colors), reorder, and delete.
-- Cards with a title, notes, labels, a checklist, priority (low to urgent), start and due dates, an assignee, and a cover color. Past-due cards are marked "Overdue".
+- Cards with a title, notes in Markdown (links, lists, headings, code), labels, a checklist, priority (low to urgent), start and due dates, an assignee, and a cover color. Past-due cards are marked "Overdue".
 - Add a card in one line, or press "Add details" to fill everything in before it lands on the board.
 - Labels belong to a board: make them from any card, pick a color, and delete them under "Edit labels".
 - Drag cards between lists with a mouse. On a phone or keyboard, open a card and pick its list and position.

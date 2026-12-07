@@ -1,3 +1,5 @@
+import { renderMarkdown } from "/markdown.js";
+
 const COLORS = ["vermilion", "cobalt", "forest", "plum", "ochre", "teal", "slate"];
 const $ = (s) => document.querySelector(s);
 const boardEl = $("#board");
@@ -589,6 +591,7 @@ function openDialog(ctx, title = "") {
   $("#dlg-assignee").value = c.assignee || "";
   $("#dlg-check-new").value = "";
   $("#dlg-error").hidden = true;
+  notesEditing = !c.notes; notesShown = null; paintNotes();
   draft = { labels: new Set(c.labels || []), checklist: (c.checklist || []).map((x) => ({ ...x })), cover: c.cover || null, newLabel: null };
   base = snapshot({ ...c, title: c.title ?? title });
   labelManage = false;
@@ -607,8 +610,20 @@ function refreshDialog() {
   const f = dlgInfo();
   if (!f) { showDlgError(dlgCtx.id ? "Someone else deleted this card, so it can't be saved. Close to go back." : "Someone else deleted this list, so the card can't be added here."); return; }
   if (f.c) followCard(f.c);
-  renderLabels(); renderPeople(); paintDialog(f);
+  renderLabels(); renderPeople(); paintDialog(f); paintNotes();
 }
+
+/* Notes are Markdown. A card that has notes opens with them rendered, links and all; "Edit notes" swaps in the text box. */
+let notesEditing = true, notesShown = null;
+function paintNotes() {
+  const box = $("#dlg-notes"), view = $("#dlg-notes-view");
+  box.hidden = !notesEditing; $("#dlg-notes-hint").hidden = !notesEditing; view.hidden = notesEditing;
+  $("#dlg-notes-toggle").textContent = notesEditing ? "Preview" : "Edit notes";
+  if (notesEditing || notesShown === box.value) return; // unchanged: leave it, someone may be tabbing through its links
+  notesShown = box.value;
+  view.replaceChildren(box.value.trim() ? renderMarkdown(box.value) : h("p", { class: "hint", text: "No notes yet." }));
+}
+$("#dlg-notes-toggle").addEventListener("click", () => { notesEditing = !notesEditing; paintNotes(); if (notesEditing) $("#dlg-notes").focus(); });
 
 /* Someone else edited this card while it's open. Fields this person hasn't touched take the new value;
    fields they have changed keep their version, and only those are sent on Save. */
