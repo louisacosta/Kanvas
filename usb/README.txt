@@ -18,6 +18,9 @@ Share it with your tailnet
 
 What's where
   data\       your boards (board.json). Copy this folder to back them up.
+               To show pictures in card notes, make a folder data\files, put
+               pictures in it, restart Kanvas, and write ![Draft](/files/draft.png)
+               in a note.
   app\        the program. Replace this folder to update Kanvas; data is never touched.
   runtime\    a copy of Node.js for each kind of computer.
 

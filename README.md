@@ -7,7 +7,7 @@ Cards have labels, a checklist, a priority, start and due dates, an assignee, an
 ## What it does
 
 - Boards, each with lists you can rename, recolor (7 colors), reorder, and delete.
-- Cards with a title, notes in Markdown (links, lists, headings, code), labels, a checklist, priority (low to urgent), start and due dates, an assignee, and a cover color. Past-due cards are marked "Overdue".
+- Cards with a title, notes in Markdown (links, lists, headings, code, pictures), labels, a checklist, priority (low to urgent), start and due dates, an assignee, and a cover color. Past-due cards are marked "Overdue".
 - Add a card in one line, or press "Add details" to fill everything in before it lands on the board.
 - Labels belong to a board: make them from any card, pick a color, and delete them under "Edit labels".
 - Drag cards between lists with a mouse. On a phone or keyboard, open a card and pick its list and position.
@@ -111,6 +111,8 @@ npm start -- --open --tailscale # also open the browser and share it on your tai
 | `HOST` | `127.0.0.1` | Address to listen on. Leave it on loopback when using Tailscale |
 | `DATA_DIR` | `./data` | Where `board.json` lives |
 | `ALLOWED_HOSTS` | none | Extra names Kanvas answers to, separated by commas, for when you put it behind your own domain |
+| `FILES_DIR` | `files` inside the data folder, if it exists | A folder of pictures that notes can show. Kanvas only reads from it |
+| `IMAGE_HOSTS` | none | Other servers notes may show pictures from, separated by commas, such as `photos.example.com` or `*.example.com` |
 | `TRUST_TAILSCALE_HEADERS` | `true` | Set to `false` to ignore Tailscale identity |
 | `--open` or `OPEN_BROWSER=1` | off | Open the board in the default browser on start |
 | `--tailscale` or `TAILSCALE_SERVE=1` | off | Share it on your tailnet with `tailscale serve` while it runs |
@@ -122,6 +124,17 @@ npm start -- --open --tailscale # also open the browser and share it on your tai
 Kanvas only answers requests addressed to `localhost`, an IP address, or a `.ts.net` name, so a web page can't point its own domain at your machine and reach the board through your browser. If you serve it under another name, list that name in `ALLOWED_HOSTS`.
 
 Everyone on the tailnet who can reach the machine can edit every board. To limit who can open it, use a Tailscale access rule (ACL or grant) for the `kanvas` machine.
+
+## Pictures in notes
+
+Kanvas doesn't store pictures. A note points at one with `![description](address)`, and the picture lives in one of two places you control:
+
+- **A folder on the machine running Kanvas.** Make a folder called `files` inside the data folder (or set `FILES_DIR` to any folder), put pictures in it, and write `![Draft](/files/draft.png)`. Subfolders work, and so do names with spaces or brackets, such as `![Draft](/files/draft (1).png)`. Kanvas only reads from this folder and serves PNG, JPEG, GIF, and WebP files, nothing else. Restart Kanvas after creating the folder.
+- **Another server.** List its host in `IMAGE_HOSTS`, for example `IMAGE_HOSTS=photos.example.com`, and write `![Draft](https://photos.example.com/draft.png)`. Opening a card with such a picture contacts that server, which is why none are allowed until you list them. Hosts are `https` unless you write `http://` in front, and a board opened over `https` won't load `http` pictures.
+
+A picture from anywhere else shows as a link. If a picture is moved or deleted, the note shows its description and address instead. To back up pictures in the `files` folder, copy the whole data folder.
+
+With Docker, put pictures in the `kanvas-data` volume under `files`, or mount a folder there. With the systemd service, use `/var/lib/kanvas/files`; the service can't read folders under `/home`.
 
 ## Trash
 
@@ -136,7 +149,7 @@ The trash lives in `data/board.json` with everything else and is kept until some
 
 ## Not included
 
-Comments, attachments, per-board permissions, and undo for edits.
+Comments, uploading files through the browser, per-board permissions, and undo for edits.
 
 ## How it's built
 

@@ -346,3 +346,7 @@ kbd { font: inherit; font-size: .8rem; font-weight: 650; border: 1px solid var(-
 .notes-view pre { background: var(--floor); padding: 10px 12px; border-radius: var(--r); overflow-x: auto; }
 .notes-view pre code { background: none; padding: 0; }
 .notes-view blockquote { padding-left: 12px; border-left: 3px solid var(--edge); color: var(--muted); }
+/* Pictures stop at 60% of the window's height so the rest of the card stays in reach; the link opens the full size.
+   They sit on white in both themes, so a drawing with a see-through background looks the same in each. */
+.notes-view .pic { display: block; width: fit-content; min-width: 44px; max-width: 100%; min-height: 44px; }
+.notes-view img { display: block; width: auto; max-width: 100%; height: auto; max-height: 60vh; border-radius: var(--r); background: #FFFFFF; color: #16181D; }

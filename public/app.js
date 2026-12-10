@@ -6,6 +6,7 @@ const boardEl = $("#board");
 
 let state = null;        // { version, boards, me }
 let me = null;
+let images = null;       // where notes may show pictures from: { files, hosts }
 let boardId = null;
 let ui = { creatingBoard: false, openMenu: null, addingCardIn: null, addingList: false, renamingList: null, renamingBoard: false, confirmBoardDelete: false, showingTrash: false, armedPurge: null, armedEmpty: false };
 
@@ -43,7 +44,7 @@ async function loadInitial() {
     const res = await fetch("/api/state");
     if (!res.ok) throw new Error();
     const data = await res.json();
-    me = data.me;
+    me = data.me; images = data.images;
     setState(data);
     connectLive();
   } catch {
@@ -619,9 +620,11 @@ function paintNotes() {
   const box = $("#dlg-notes"), view = $("#dlg-notes-view");
   box.hidden = !notesEditing; $("#dlg-notes-hint").hidden = !notesEditing; view.hidden = notesEditing;
   $("#dlg-notes-toggle").textContent = notesEditing ? "Preview" : "Edit notes";
+  $("#dlg-notes-pics").textContent = images?.files ? " Pictures from the files folder: ![description](/files/name.png)."
+    : images?.hosts.length ? ` Pictures from ${images.hosts.map((x) => x.split("://")[1]).join(", ")}: ![description](https://…).` : "";
   if (notesEditing || notesShown === box.value) return; // unchanged: leave it, someone may be tabbing through its links
   notesShown = box.value;
-  view.replaceChildren(box.value.trim() ? renderMarkdown(box.value) : h("p", { class: "hint", text: "No notes yet." }));
+  view.replaceChildren(box.value.trim() ? renderMarkdown(box.value, images) : h("p", { class: "hint", text: "No notes yet." }));
 }
 $("#dlg-notes-toggle").addEventListener("click", () => { notesEditing = !notesEditing; paintNotes(); if (notesEditing) $("#dlg-notes").focus(); });
 

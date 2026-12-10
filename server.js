@@ -1,6 +1,6 @@
 // Kanvas: a small self-hosted card board. No dependencies, Node 20+.
 import http from "node:http";
-import { readFile, writeFile, rename, mkdir, open, unlink } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, open, unlink, realpath, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -89,6 +89,53 @@ function identity(req) {
     return { login: decode(login), name: decode(req.headers["tailscale-user-name"] || login), tailscale: true };
   }
   return { login: null, name: null, tailscale: false };
+}
+
+/* Pictures in notes. Kanvas never stores images; a note points at one of two places:
+   - /files/…, served read-only from a folder the owner manages (FILES_DIR, or a "files" folder in the data folder)
+   - another server, only if its host is listed in IMAGE_HOSTS. Opening the card contacts that server, so it's off by default. */
+const IMAGE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+let filesDir = null;
+let imageHosts = [];
+
+async function configureImages() {
+  imageHosts = (process.env.IMAGE_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean).map((entry) => {
+    const m = /^(https?:\/\/)?((?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d+)?)$/.exec(entry);
+    if (!m) throw new StartupError(`IMAGE_HOSTS has "${entry}", which isn't a host name. Use names like photos.example.com or *.example.com, separated by commas.`);
+    return (m[1] || "https://") + m[2];
+  });
+  SECURITY_HEADERS["Content-Security-Policy"] = SECURITY_HEADERS["Content-Security-Policy"].replace("img-src 'self' data:", ["img-src 'self' data:", ...imageHosts].join(" "));
+
+  const wanted = process.env.FILES_DIR ? path.resolve(process.env.FILES_DIR) : path.join(DATA_DIR, "files");
+  try {
+    if ((await stat(wanted)).isDirectory()) filesDir = await realpath(wanted);
+    else if (process.env.FILES_DIR) throw new StartupError(`FILES_DIR (${wanted}) is a file, not a folder.`);
+  } catch (err) {
+    if (err instanceof StartupError) throw err;
+    if (process.env.FILES_DIR) throw new StartupError(`Can't open FILES_DIR (${wanted}): ${err.code || err.message}.`);
+  }
+}
+
+async function sendImage(res, raw) {
+  const notFound = () => send(res, 404, "Not found", "text/plain");
+  if (!filesDir) return notFound();
+  let rel;
+  try { rel = decodeURIComponent(raw); } catch { return notFound(); }
+  const type = IMAGE_TYPES[path.extname(rel).toLowerCase()];
+  // Images only (an SVG can carry scripts), and no hidden files or "..".
+  if (!type || rel.split(/[\\/]/).some((part) => !part || part.startsWith("."))) return notFound();
+  // On Windows "notes.txt:x.png" is hidden data attached to notes.txt, not a picture.
+  if (process.platform === "win32" && rel.includes(":")) return notFound();
+  try {
+    const file = await realpath(path.join(filesDir, rel));
+    // A link pointing out of the folder. The join adds a closing slash, unless filesDir has one already ("E:\").
+    if (!file.startsWith(path.join(filesDir, path.sep))) return notFound();
+    const body = await readFile(file);
+    // Opened on its own, a picture is shown by the browser's viewer, whose light backdrop and centering are inline styles.
+    const policy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "private, max-age=300", ...SECURITY_HEADERS, "Content-Security-Policy": policy });
+    res.end(body);
+  } catch { notFound(); }
 }
 
 class BadRequest extends Error {}
@@ -336,7 +383,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!hostAllowed(req.headers.host)) return send(res, 403, `Kanvas doesn't answer to "${req.headers.host}". Open it by its localhost, IP or tailnet address, or add this name to ALLOWED_HOSTS.`, "text/plain; charset=utf-8");
     const url = new URL(req.url, "http://x");
-    if (url.pathname === "/api/state" && req.method === "GET") return send(res, 200, { ...state, me: identity(req) });
+    if (url.pathname === "/api/state" && req.method === "GET") return send(res, 200, { ...state, me: identity(req), images: { files: Boolean(filesDir), hosts: imageHosts } });
 
     if (url.pathname === "/api/events" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", ...SECURITY_HEADERS });
@@ -364,6 +411,8 @@ const server = http.createServer(async (req, res) => {
       broadcast();
       return send(res, 200, { ok: true, ...result, version: state.version });
     }
+
+    if (url.pathname.startsWith("/files/") && req.method === "GET") return sendImage(res, url.pathname.slice("/files/".length));
 
     if (req.method === "GET") {
       let rel;
@@ -453,10 +502,13 @@ process.on("SIGTERM", shutdown);
 
 try {
   await load();
+  await configureImages();
   const port = await listenSomewhere();
   const url = `http://${HOST.includes(":") ? `[${HOST}]` : HOST}:${port}`;
   console.log(`Kanvas is running at ${url}`);
   console.log(`Data: ${DATA_FILE}`);
+  if (filesDir) console.log(`Pictures for notes: ${filesDir}`);
+  if (imageHosts.length) console.log(`Notes may show pictures from: ${imageHosts.join(", ")}`);
   if (HOST !== "127.0.0.1" && HOST !== "::1") console.warn("Listening beyond loopback: anyone who can reach this port can edit boards.");
   if (TAILSCALE_SERVE) await startTailscaleServe(port);
   if (OPEN_BROWSER) openBrowser(url.replace("127.0.0.1", "localhost"));

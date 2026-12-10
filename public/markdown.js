@@ -4,7 +4,9 @@
 // Blocks: # headings (three levels), paragraphs, - or * lists, 1. lists, > quotes, ``` code blocks.
 // Inline: **bold**, *italic* or _italic_, ~~struck~~, `code`, [text](url), bare https:// links.
 // A single line break stays a line break, so plain-text notes look the way they were typed.
-// Images become links: the page loads nothing from other servers.
+// Images: ![description](address) shows a picture only from where the server allows, which is the
+// read-only /files/ folder and any hosts its owner listed. Any other image stays a link, so opening
+// a card contacts no server the owner didn't choose.
 
 const el = (tag, ...kids) => { const n = document.createElement(tag); n.append(...kids); return n; };
 
@@ -22,9 +24,48 @@ function link(url, ...kids) {
   return a;
 }
 
+let allow = { files: false, hosts: [] }; // set for the length of one renderMarkdown call
+const IMAGE_NAME = /\.(png|jpe?g|gif|webp)$/i;
+
+// Turns %20 and the like back into the characters they stand for; a name with a stray % stays as typed.
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+// The address of a picture in the files folder. The name may be typed as it looks on disk ("pic (1).png") or encoded.
+function fileSrc(raw) {
+  if (!allow.files || !raw.startsWith("/files/")) return null;
+  const parts = decoded(raw.slice("/files/".length).trim()).replaceAll("\\", "/").split("/");
+  if (!IMAGE_NAME.test(parts.at(-1)) || parts.some((part) => !part || part.startsWith("."))) return null;
+  try { return "/files/" + parts.map(encodeURIComponent).join("/"); } catch { return null; }
+}
+
+// The address to load a picture from, or null if this one may not be shown inline.
+function imageSrc(raw) {
+  if (raw.startsWith("/")) return fileSrc(raw);
+  let u;
+  try { u = new URL(raw); } catch { return null; }
+  const ok = allow.hosts.some((entry) => {
+    const [scheme, host] = entry.split("://");
+    return u.protocol === scheme + ":" && (host.startsWith("*.") ? u.host.endsWith(host.slice(1)) : u.host === host);
+  });
+  return ok ? u.href : null;
+}
+
+function image(src, alt) {
+  const img = el("img");
+  // The picture is the only thing in its link, so without a description the file name has to name it.
+  const name = alt.trim() || decoded(src.split("/").at(-1)) || src;
+  img.alt = name; img.loading = "lazy"; img.src = src;
+  const a = link(new URL(src, location.href).href, img);
+  a.className = "pic";
+  // A picture that was moved or deleted leaves its description and address, not a broken icon.
+  img.addEventListener("error", () => { a.className = ""; a.replaceChildren(`Picture not found: ${name}`); });
+  return a;
+}
+
 const INLINE = new RegExp([
   "`([^`\\n]+)`",                                            // 1 code
-  "!\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)",                     // 2,3 image
+  // 2,3 image: a /files/ address may hold spaces and matched brackets, any other address ends at the first of either
+  "!\\[([^\\]\\n]*)\\]\\((\\/files\\/(?:[^()\\n]|\\([^()\\n]*\\))+|[^)\\s]+)\\)",
   "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)",                      // 4,5 link
   "\\*\\*(?!\\s)(.+?)(?<!\\s)\\*\\*",                        // 6 bold
   "~~(?!\\s)(.+?)(?<!\\s)~~",                                // 7 struck
@@ -42,8 +83,8 @@ function inline(text, into) {
     rest = rest.slice(m.index + m[0].length);
     if (m[1] != null) into.append(el("code", m[1]));
     else if (m[2] != null) {
-      const url = safeUrl(m[3]);
-      url ? into.append(link(url, `Image: ${m[2] || m[3]}`)) : into.append(m[0]);
+      const src = imageSrc(m[3]), url = safeUrl(m[3]);
+      src ? into.append(image(src, m[2])) : url ? into.append(link(url, `Image: ${m[2] || m[3]}`)) : into.append(m[0]);
     } else if (m[4] != null) {
       const url = safeUrl(m[5]);
       url ? into.append(inline(m[4], link(url))) : into.append(m[0]);
@@ -94,6 +135,7 @@ function blocks(lines, into) {
   return into;
 }
 
-export function renderMarkdown(source) {
+export function renderMarkdown(source, images) {
+  allow = { files: Boolean(images?.files), hosts: images?.hosts || [] };
   return blocks(String(source ?? "").replace(/\r\n?/g, "\n").split("\n"), document.createDocumentFragment());
 }
