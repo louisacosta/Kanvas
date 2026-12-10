@@ -1,11 +1,11 @@
 {
   "name": "kanvas",
   "version": "1.0.0",
-  "description": "A small self-hosted card board with Tailscale sign-in. Runs from a USB drive. No dependencies.",
+  "description": "A small self-hosted card board. Runs from a USB drive. No dependencies.",
   "license": "MIT",
   "author": "Louis Acosta",
   "type": "module",
-  "keywords": ["kanban", "board", "self-hosted", "tailscale", "portable"],
+  "keywords": ["kanban", "board", "self-hosted", "portable"],
   "scripts": {
     "start": "node server.js",
     "build:usb": "node scripts/build-usb.mjs"

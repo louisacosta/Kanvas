@@ -1,7 +1,6 @@
 data
 .env
 .git
-tailscale
 dist
 usb
 scripts

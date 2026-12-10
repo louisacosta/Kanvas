@@ -4,7 +4,8 @@ COPY package.json server.js ./
 COPY public ./public
 RUN mkdir -p /data && chown node:node /data
 USER node
-# Loopback only: the Tailscale container shares this network namespace and is the only way in.
-ENV HOST=127.0.0.1 PORT=3000 DATA_DIR=/data NODE_ENV=production
+# Docker can only publish a port the app opens beyond loopback. Who gets in is up to `ports:` or `docker run -p`.
+ENV HOST=0.0.0.0 PORT=3000 DATA_DIR=/data NODE_ENV=production
+EXPOSE 3000
 VOLUME /data
 CMD ["node", "server.js"]

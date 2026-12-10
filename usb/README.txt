@@ -1,4 +1,4 @@
-LANES (portable)
+KANVAS (portable)
 
 Start it
   Windows:  double-click "Start Kanvas (Windows).bat"
@@ -9,12 +9,6 @@ Start it
 Your browser opens on the board. Keep the window that appears open while you use Kanvas.
 To stop, press Ctrl+C in that window (or close it), then wait for
 "All changes are saved" before unplugging the drive.
-
-Share it with your tailnet
-  If Tailscale is installed and signed in on the computer, start Kanvas with --tailscale:
-    Windows:  "Start Kanvas (Windows).bat" --tailscale     (from a Command Prompt in this folder)
-    Mac/Linux: ./"Start Kanvas (Mac).command" --tailscale
-  It prints the https://….ts.net address and turns the sharing off again when you stop Kanvas.
 
 What's where
   data\       your boards (board.json). Copy this folder to back them up.

@@ -5,8 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+import { spawn } from "node:child_process";
 import { isIP } from "node:net";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -19,20 +18,15 @@ const HOST = process.env.HOST || "127.0.0.1";
 const PORT = process.env.PORT ? Number(process.env.PORT) : null; // null: first free port from 3000
 const ARGS = new Set(process.argv.slice(2));
 const OPEN_BROWSER = ARGS.has("--open") || process.env.OPEN_BROWSER === "1";
-const TAILSCALE_SERVE = ARGS.has("--tailscale") || process.env.TAILSCALE_SERVE === "1";
-
-// `tailscale serve` proxies from loopback and adds Tailscale-User-* headers.
-// Only trust them on loopback connections, so nobody on the LAN can forge them.
-const TRUST_TS = process.env.TRUST_TAILSCALE_HEADERS !== "false";
 
 // Which names this server answers to. Without this check a web page could point its own domain at
 // 127.0.0.1 (DNS rebinding) and read or edit the board through a visitor's browser. IP addresses
-// can't be rebound, so they always pass; names must be localhost, a tailnet name, or listed here.
+// can't be rebound, so they always pass; names must be localhost or listed here.
 const ALLOWED_HOSTS = new Set((process.env.ALLOWED_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
 function hostAllowed(header) {
   let name;
   try { name = new URL(`http://${header}`).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return false; }
-  return isIP(name) !== 0 || name === "localhost" || name.endsWith(".localhost") || name.endsWith(".ts.net") || ALLOWED_HOSTS.has(name);
+  return isIP(name) !== 0 || name === "localhost" || name.endsWith(".localhost") || ALLOWED_HOSTS.has(name);
 }
 
 const LANE_COLORS = ["vermilion", "cobalt", "forest", "plum", "ochre", "teal", "slate"];
@@ -78,17 +72,6 @@ function save() {
   // A failed save must not block the ones after it.
   saving = saving.catch(() => {}).then(write);
   return saving;
-}
-
-function identity(req) {
-  const ip = req.socket.remoteAddress || "";
-  const loopback = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
-  const login = req.headers["tailscale-user-login"];
-  if (TRUST_TS && loopback && login) {
-    const decode = (v) => { try { return decodeURIComponent(v); } catch { return v; } };
-    return { login: decode(login), name: decode(req.headers["tailscale-user-name"] || login), tailscale: true };
-  }
-  return { login: null, name: null, tailscale: false };
 }
 
 /* Pictures in notes. Kanvas never stores images; a note points at one of two places:
@@ -207,8 +190,8 @@ function confirmBoardDelete(op) {
 }
 
 // Deleting moves things to the trash with enough context to put them back where they were.
-function toTrash(kind, item, where, by, now) {
-  state.trash.unshift({ id: randomUUID(), kind, item, ...where, deletedBy: by, deletedAt: now });
+function toTrash(kind, item, where, now) {
+  state.trash.unshift({ id: randomUUID(), kind, item, ...where, deletedAt: now });
 }
 const findTrash = (id) => state.trash.find((t) => t.id === id) || (() => { throw new BadRequest("That item is no longer in the trash"); })();
 
@@ -236,13 +219,12 @@ function restore(t) {
   return { boardId: board.id, movedTo };
 }
 
-function apply(op, who) {
+function apply(op) {
   if (!op || typeof op !== "object" || Array.isArray(op)) throw new BadRequest("Request must be a JSON object");
   const now = new Date().toISOString();
-  const by = who.login;
   switch (op.type) {
     case "board.create": {
-      const board = { id: randomUUID(), name: text(op.name, MAX.name, "Board name"), lists: [], createdBy: by, createdAt: now };
+      const board = { id: randomUUID(), name: text(op.name, MAX.name, "Board name"), lists: [], createdAt: now };
       state.boards.push(board);
       return { id: board.id };
     }
@@ -251,7 +233,7 @@ function apply(op, who) {
       const board = confirmBoardDelete(op);
       const index = state.boards.indexOf(board);
       state.boards.splice(index, 1);
-      toTrash("board", board, { index }, by, now);
+      toTrash("board", board, { index }, now);
       return {};
     }
     case "list.create": {
@@ -281,14 +263,14 @@ function apply(op, who) {
       const index = board.lists.findIndex((l) => l.id === op.listId);
       if (index === -1) throw new BadRequest("That list no longer exists");
       const [list] = board.lists.splice(index, 1);
-      toTrash("list", list, { boardId: board.id, boardName: board.name, index }, by, now);
+      toTrash("list", list, { boardId: board.id, boardName: board.name, index }, now);
       return {};
     }
     case "card.create": {
       const board = findBoard(op.boardId);
       const list = findList(board, op.listId);
       const card = { id: randomUUID(), title: text(op.title, MAX.title, "Card title"), notes: "", due: null,
-        createdBy: by, createdAt: now, updatedBy: by, updatedAt: now };
+        createdAt: now, updatedAt: now };
       cardFields(card, op, board);
       list.cards.splice(clampIndex(op.index, list.cards.length), 0, card);
       return { id: card.id };
@@ -297,7 +279,7 @@ function apply(op, who) {
       const board = findBoard(op.boardId);
       const { card } = findCard(board, op.cardId);
       cardFields(card, op, board);
-      card.updatedBy = by; card.updatedAt = now;
+      card.updatedAt = now;
       return {};
     }
     case "label.create": {
@@ -322,14 +304,14 @@ function apply(op, who) {
       const target = findList(board, op.toListId);
       list.cards.splice(index, 1);
       target.cards.splice(clampIndex(op.index, target.cards.length), 0, card);
-      if (target !== list) { card.movedBy = by; card.movedAt = now; card.movedTo = target.name; }
+      if (target !== list) { card.movedAt = now; card.movedTo = target.name; }
       return {};
     }
     case "card.delete": {
       const board = findBoard(op.boardId);
       const { list, index, card } = findCard(board, op.cardId);
       list.cards.splice(index, 1);
-      toTrash("card", card, { boardId: board.id, boardName: board.name, listId: list.id, listName: list.name, index }, by, now);
+      toTrash("card", card, { boardId: board.id, boardName: board.name, listId: list.id, listName: list.name, index }, now);
       return {};
     }
     case "trash.restore": {
@@ -381,9 +363,9 @@ async function readJson(req) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    if (!hostAllowed(req.headers.host)) return send(res, 403, `Kanvas doesn't answer to "${req.headers.host}". Open it by its localhost, IP or tailnet address, or add this name to ALLOWED_HOSTS.`, "text/plain; charset=utf-8");
+    if (!hostAllowed(req.headers.host)) return send(res, 403, `Kanvas doesn't answer to "${req.headers.host}". Open it by its localhost or IP address, or add this name to ALLOWED_HOSTS.`, "text/plain; charset=utf-8");
     const url = new URL(req.url, "http://x");
-    if (url.pathname === "/api/state" && req.method === "GET") return send(res, 200, { ...state, me: identity(req), images: { files: Boolean(filesDir), hosts: imageHosts } });
+    if (url.pathname === "/api/state" && req.method === "GET") return send(res, 200, { ...state, images: { files: Boolean(filesDir), hosts: imageHosts } });
 
     if (url.pathname === "/api/events" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", ...SECURITY_HEADERS });
@@ -400,7 +382,7 @@ const server = http.createServer(async (req, res) => {
       try { if (origin) originHost = new URL(origin).host; } catch {}
       if (origin && originHost !== req.headers.host) return send(res, 403, { error: "Cross-site request refused" });
       const op = await readJson(req);
-      const result = apply(op, identity(req));
+      const result = apply(op);
       state.version++;
       try { await save(); }
       catch (err) {
@@ -432,8 +414,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 /* ---------- startup ---------- */
-const sh = promisify(execFile);
-
 function listen(port) {
   return new Promise((resolve, reject) => {
     const onError = (err) => { server.off("listening", onOk); reject(err); };
@@ -463,28 +443,6 @@ function openBrowser(url) {
   spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }
 
-// The Tailscale CLI isn't always on PATH (the Mac app keeps it inside the bundle).
-const TAILSCALE_BINS = process.platform === "darwin"
-  ? ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
-  : process.platform === "win32" ? ["tailscale", "C:\\Program Files\\Tailscale\\tailscale.exe"] : ["tailscale"];
-let tailscaleBin = null;
-
-async function startTailscaleServe(port) {
-  for (const bin of TAILSCALE_BINS) {
-    try { await sh(bin, ["version"]); tailscaleBin = bin; break; } catch {}
-  }
-  if (!tailscaleBin) return console.warn("Tailscale isn't installed on this computer, so Kanvas is only on this machine. Install it from https://tailscale.com/download");
-  try {
-    await sh(tailscaleBin, ["serve", "--bg", String(port)]);
-    const { stdout } = await sh(tailscaleBin, ["status", "--json"]);
-    const host = JSON.parse(stdout).Self?.DNSName?.replace(/\.$/, "");
-    console.log(`On your tailnet: https://${host || "<this machine>.<tailnet>.ts.net"}`);
-  } catch (err) {
-    tailscaleBin = null;
-    console.warn(`Couldn't share Kanvas with tailscale serve: ${(err.stderr || err.message).trim()}`);
-  }
-}
-
 let stopping = false;
 async function shutdown() {
   if (stopping) return;
@@ -492,7 +450,6 @@ async function shutdown() {
   console.log("\nStopping Kanvas…");
   server.close();
   for (const res of clients) res.end();
-  if (tailscaleBin) await sh(tailscaleBin, ["serve", "--https=443", "off"]).catch(() => {});
   await saving.catch(() => {});
   console.log("All changes are saved. It's safe to close this window or unplug the drive.");
   process.exit(0);
@@ -510,7 +467,6 @@ try {
   if (filesDir) console.log(`Pictures for notes: ${filesDir}`);
   if (imageHosts.length) console.log(`Notes may show pictures from: ${imageHosts.join(", ")}`);
   if (HOST !== "127.0.0.1" && HOST !== "::1") console.warn("Listening beyond loopback: anyone who can reach this port can edit boards.");
-  if (TAILSCALE_SERVE) await startTailscaleServe(port);
   if (OPEN_BROWSER) openBrowser(url.replace("127.0.0.1", "localhost"));
   console.log("Press Ctrl+C to stop.");
 } catch (err) {

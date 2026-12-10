@@ -4,8 +4,7 @@ const COLORS = ["vermilion", "cobalt", "forest", "plum", "ochre", "teal", "slate
 const $ = (s) => document.querySelector(s);
 const boardEl = $("#board");
 
-let state = null;        // { version, boards, me }
-let me = null;
+let state = null;        // { version, boards, trash }
 let images = null;       // where notes may show pictures from: { files, hosts }
 let boardId = null;
 let ui = { creatingBoard: false, openMenu: null, addingCardIn: null, addingList: false, renamingList: null, renamingBoard: false, confirmBoardDelete: false, showingTrash: false, armedPurge: null, armedEmpty: false };
@@ -44,7 +43,7 @@ async function loadInitial() {
     const res = await fetch("/api/state");
     if (!res.ok) throw new Error();
     const data = await res.json();
-    me = data.me; images = data.images;
+    images = data.images;
     setState(data);
     connectLive();
   } catch {
@@ -107,15 +106,6 @@ function renderTop() {
   const n = state.trash?.length || 0;
   $("#trash-btn").textContent = n ? `Trash (${n})` : "Trash";
   $("#trash-btn").setAttribute("aria-pressed", String(ui.showingTrash));
-
-  const meEl = $("#me");
-  if (me?.tailscale) {
-    const initials = initialsOf(me.name || me.login);
-    meEl.replaceChildren(h("span", { class: "initials", "aria-hidden": "true", text: initials }),
-      h("span", { class: "who", title: `Signed in through Tailscale as ${me.login}`, text: me.name }));
-  } else {
-    meEl.replaceChildren(h("span", { class: "local", title: "Open this through tailscale serve to have changes credited to you", text: "Not signed in through Tailscale" }));
-  }
 }
 $("#board-select").addEventListener("change", (e) => { boardId = e.target.value; location.hash = boardId; resetUi(); clearFilter(); render(); });
 $("#new-board-btn").addEventListener("click", () => { resetUi(); ui.creatingBoard = true; render(); });
@@ -148,7 +138,7 @@ const fmtDate = (iso) => new Date(iso + (iso.length === 10 ? "T00:00" : "")).toL
 // Today in the viewer's own time zone. toISOString() is UTC, which calls a card overdue hours early or late.
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const initialsOf = (s) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("");
-const person = (login) => (login ? login.split("@")[0] : "someone off Tailscale");
+const person = (name) => name.split("@")[0]; // an email address shows as the part before the @
 
 function render() {
   if (!state) return;
@@ -215,7 +205,7 @@ const shownCards = (b, l) => (filterOn() ? l.cards.filter((c) => matches(b, c)) 
 
 function renderFilter(b) {
   const people = [...new Set(b.lists.flatMap((l) => l.cards.map((c) => c.assignee)).filter(Boolean))].sort();
-  if (filter.person && filter.person !== "@none" && filter.person !== me?.login && !people.includes(filter.person)) filter.person = "";
+  if (filter.person && filter.person !== "@none" && !people.includes(filter.person)) filter.person = "";
   const pick = (key, label, opts) => {
     const id = "flt-" + key;
     return h("div", { class: "field" }, h("label", { for: id, text: label }),
@@ -230,8 +220,7 @@ function renderFilter(b) {
       h("label", { for: "flt-q" }, "Filter cards ", h("span", { class: "key-hint" }, "press ", h("kbd", { text: "/" }))),
       q),
     pick("label", "Label", [["", "Any label"], ...(b.labels || []).map((l) => [l.id, l.name])]),
-    pick("person", "Assigned to", [["", "Anyone"], ...(me?.login ? [[me.login, `Me (${person(me.login)})`]] : []),
-      ...people.filter((p) => p !== me?.login).map((p) => [p, person(p)]), ["@none", "Nobody"]]),
+    pick("person", "Assigned to", [["", "Anyone"], ...people.map((p) => [p, person(p)]), ["@none", "Nobody"]]),
     pick("due", "Due", [["", "Any time"], ["overdue", "Overdue"], ["today", "Today"], ["week", "In the next 7 days"], ["none", "No due date"]]),
     h("button", { type: "button", class: "btn ghost", id: "flt-clear", text: "Clear filters", hidden: true, onclick: () => { clearFilter(); render(); focusFirst("#flt-q"); } }),
     h("p", { id: "flt-status", class: "filter-status", role: "status" }));
@@ -358,7 +347,7 @@ function renderTrashItem(t, i) {
     h("div", { class: "what" },
       h("span", { class: "kind", text: KIND[t.kind] }),
       h("span", { class: "name", text: trashName(t) })),
-    h("p", { class: "where", text: `${trashWhere(t)}. Deleted by ${person(t.deletedBy)} on ${fmtDate(t.deletedAt.slice(0, 10))}.` }),
+    h("p", { class: "where", text: `${trashWhere(t)}. Deleted on ${fmtDate(t.deletedAt.slice(0, 10))}.` }),
     actions);
 }
 
@@ -367,7 +356,7 @@ function renderNewBoard(hasOthers) {
   document.title = "Kanvas";
   boardEl.replaceChildren(h("div", { class: "panel" },
     h("h1", { text: hasOthers ? "New board" : "No boards yet" }),
-    h("p", { text: hasOthers ? "Give it a name. You'll add lists next." : "Boards hold lists of cards. Name your first one to start; everyone on your tailnet who opens this page sees the same boards." }),
+    h("p", { text: hasOthers ? "Give it a name. You'll add lists next." : "Boards hold lists of cards. Name your first one to start; everyone who opens this page sees the same boards." }),
     inlineForm({ key: "new-board", label: "Board name", placeholder: "Board name", submit: "Create board",
       onSubmit: async (v) => { const r = await op({ type: "board.create", name: v }); ui.creatingBoard = false; boardId = r.id; location.hash = r.id; render(); },
       onCancel: hasOthers ? () => { ui.creatingBoard = false; render(); } : null })));
@@ -645,9 +634,9 @@ function paintDialog(f) {
   dlg.style.setProperty("--c", `var(--${target.color})`);
   $("#dlg-where").textContent = !f.c ? `New card in ${target.name}` : target.id === f.l.id ? `In ${f.l.name}` : `Moving to ${target.name}`;
   const bits = [];
-  if (f.c?.createdAt) bits.push(`Added by ${person(f.c.createdBy)} on ${fmtDate(f.c.createdAt.slice(0, 10))}`);
-  if (f.c?.updatedAt && f.c.updatedAt !== f.c.createdAt) bits.push(`edited by ${person(f.c.updatedBy)} on ${fmtDate(f.c.updatedAt.slice(0, 10))}`);
-  if (f.c?.movedAt) bits.push(`moved to ${f.c.movedTo} by ${person(f.c.movedBy)}`);
+  if (f.c?.createdAt) bits.push(`Added on ${fmtDate(f.c.createdAt.slice(0, 10))}`);
+  if (f.c?.updatedAt && f.c.updatedAt !== f.c.createdAt) bits.push(`edited on ${fmtDate(f.c.updatedAt.slice(0, 10))}`);
+  if (f.c?.movedAt) bits.push(`moved to ${f.c.movedTo} on ${fmtDate(f.c.movedAt.slice(0, 10))}`);
   $("#dlg-meta").textContent = bits.join(", ") + (bits.length ? "." : "");
   $("#dlg-meta").hidden = !bits.length;
 }
@@ -785,11 +774,10 @@ function renderCover() {
     ...COLORS.map((c) => h("button", { type: "button", class: "swatch", "data-cover": c, style: `--sw: var(--${c})`, "aria-label": c, "aria-pressed": String(draft.cover === c), onclick: pick(c) })));
 }
 
-/* Suggest people who already work on this board, plus whoever is signed in. */
+/* Suggest people who already have cards on this board. */
 function renderPeople() {
   const seen = new Set();
-  if (me?.login) seen.add(me.login);
-  for (const l of board()?.lists || []) for (const c of l.cards) for (const p of [c.createdBy, c.updatedBy, c.movedBy, c.assignee]) if (p) seen.add(p);
+  for (const l of board()?.lists || []) for (const c of l.cards) if (c.assignee) seen.add(c.assignee);
   $("#dlg-people").replaceChildren(...[...seen].sort().map((p) => h("option", { value: p })));
 }
 

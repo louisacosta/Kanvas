@@ -33,7 +33,7 @@ const version = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")
 
 // Everything a server install needs, and nothing from the portable build.
 const SELFHOST = ["server.js", "package.json", "public", "LICENSE", "README.md", "Dockerfile", ".dockerignore",
-  "docker-compose.yml", ".env.example", "tailscale/serve.json", "deploy/kanvas.service"];
+  "docker-compose.yml", "deploy/kanvas.service"];
 
 const argv = process.argv.slice(2);
 const opt = (name) => { const i = argv.indexOf(name); return i === -1 ? null : argv[i + 1]; };

@@ -1,11 +1,11 @@
-/* Design Read: self-hosted card board for a small team on a tailnet, bold color lanes,
+/* Design Read: self-hosted card board for one person or a small team, bold color lanes,
    dial ENERGY 3 / RHYTHM 2 / MOTION 1.
    Reasons (R-31):
    - Lane colors: each list owns one saturated band so you find a column by color before reading.
      They are user-assigned labels (7 swatches), not page palette; every one passes 5.7:1+ with white text.
    - Page palette: cool grey floor + white cards + ink, one accent (signal yellow) used only for the
-     focus halo and the "you" chip, so the lanes stay the loudest thing on screen.
-   - Type: system-ui. A self-hosted tailnet app should make no outside font requests; heavy 800 weight
+     focus halo and the assignee's initials, so the lanes stay the loudest thing on screen.
+   - Type: system-ui. A self-hosted app should make no outside font requests; heavy 800 weight
      on lane and board names gives the chunky voice.
    - Motif: the thick color band. Lane headers carry it, and the card dialog repeats its lane's band so
      you always know which list a card lives in.
@@ -110,10 +110,6 @@ label { font-weight: 650; font-size: .87rem; }
 .top-end { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .live { font-size: .85rem; color: var(--muted); }
 .live.down { color: var(--danger); font-weight: 650; }
-.me { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; min-width: 0; }
-.top .me .initials { width: 30px; height: 30px; font-size: .8rem; }
-.me .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
-.me .local { color: var(--muted); }
 
 /* Board */
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -166,7 +162,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .card .prio.p-urgent { color: var(--danger); text-transform: uppercase; letter-spacing: .03em; }
 .card .checks.complete { color: var(--ink); font-weight: 650; }
 .card .assignee { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: .82rem; color: var(--ink); }
-.assignee .initials, .me .initials {
+.assignee .initials {
   width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none;
   background: var(--accent); color: #16181D; font-weight: 800; font-size: .7rem;
 }
@@ -299,8 +295,6 @@ dialog::backdrop { background: rgb(10 12 16 / .55); }
 .btn { white-space: nowrap; }
 @media (max-width: 560px) {
   .top-end { width: 100%; flex-wrap: nowrap; }
-  .top-end .me { flex: 1; }
-  .top-end .me .who, .top-end .me .local { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top-end #theme-btn { margin-left: auto; }
   .boards { flex-wrap: wrap; }
   .boards select { flex: 1 1 100%; max-width: none; min-width: 0; }

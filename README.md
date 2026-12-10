@@ -1,6 +1,6 @@
 # Kanvas
 
-Kanvas is a card board for small teams that would rather run their own. Put it on a machine in your tailnet and Tailscale signs everyone in, so each card records who added it, who edited it, and who moved it. Or unzip it onto a USB drive: it carries its own copy of Node and starts with a double-click on Windows, macOS, or Linux.
+Kanvas is a card board for people who would rather run their own. Unzip it onto a USB drive: it carries its own copy of Node and starts with a double-click on Windows, macOS, or Linux. Or put it on a server and share one board with a small team.
 
 Cards have labels, a checklist, a priority, start and due dates, an assignee, and a cover color. Changes show up in every open tab as they happen. Deleted cards, lists, and boards go to a trash you can restore from, and a board can only be deleted after you type its name. Everything lives in one JSON file that you back up by copying it.
 
@@ -13,7 +13,6 @@ Cards have labels, a checklist, a priority, start and due dates, an assignee, an
 - Drag cards between lists with a mouse. On a phone or keyboard, open a card and pick its list and position.
 - Filter a board by text, label, person, or due date. Press `/` to jump to the filter.
 - Live: changes from anyone appear in every open tab as they happen. If two people edit the same card, each keeps the fields they changed.
-- Who did what: through `tailscale serve`, each change records the person's Tailscale login.
 - A trash for deleted cards, lists, and boards, so nothing is gone until someone deletes it forever.
 - Light and dark themes, following your system until you pick one.
 
@@ -26,7 +25,7 @@ Every release on the Releases page has two kinds of download:
 | You want to… | Download | Then |
 | --- | --- | --- |
 | Run it on your own computer or from a USB drive, nothing to install | `kanvas-<version>-portable-<system>.zip` for Windows, macOS (Apple silicon or Intel), or Linux (x64 or ARM) | Unzip it anywhere and double-click the launcher inside. See [Portable](#portable-run-it-from-a-usb-drive-or-any-folder). |
-| Host it on a server for your team | `kanvas-<version>-selfhost.tar.gz` (or `.zip`) | Run it with [Docker](#self-host-with-docker-and-tailscale), [systemd](#self-host-on-a-linux-server-with-systemd), or [plain Node](#run-it-directly-with-node). |
+| Host it on a server for your team | `kanvas-<version>-selfhost.tar.gz` (or `.zip`) | Run it with [Docker](#self-host-with-docker), [systemd](#self-host-on-a-linux-server-with-systemd), or [plain Node](#run-it-directly-with-node). |
 
 `SHA256SUMS.txt` lists a checksum for each file. Check a download with `sha256sum -c SHA256SUMS.txt --ignore-missing` (on macOS, `shasum -a 256 -c`).
 
@@ -55,26 +54,15 @@ Double-click the launcher for the computer you're on. It starts Kanvas on the fi
 
 To make it smaller, pick platforms: `--platforms win-x64,darwin-arm64`. To update a drive, run the build again with the same `--out`; it replaces `app/` and `runtime/` and leaves `data/` alone. `--local` skips downloads and copies only the Node you're running, for this kind of computer.
 
-To share a USB copy with your tailnet, start it with `--tailscale` on a computer that has Tailscale installed and signed in. Kanvas runs `tailscale serve` for you, prints the `https://….ts.net` address, and turns it off again when you stop.
-
 On a Mac, a launcher downloaded from the internet is blocked the first time: right-click it, choose **Open**, then **Open** again.
 
-## Self-host with Docker and Tailscale
+## Self-host with Docker
 
-The app container has no ports of its own. It shares the network of a Tailscale container, so the only way in is `https://kanvas.<your-tailnet>.ts.net` from devices on your tailnet.
+```bash
+docker compose up -d --build
+```
 
-1. In the Tailscale admin console, turn on **MagicDNS** and **HTTPS certificates** (DNS page).
-2. Create an auth key under **Settings > Keys**.
-3. Copy `.env.example` to `.env` and paste the key after `TS_AUTHKEY=`.
-4. Start it:
-
-   ```bash
-   docker compose up -d --build
-   ```
-
-5. Open `https://kanvas.<your-tailnet>.ts.net`. The first visit can take a few seconds while Tailscale gets the certificate.
-
-To use a different machine name, change `hostname:` in `docker-compose.yml`.
+Then open `http://localhost:3000` on the same machine. Nothing else can reach it until you change `ports:` in `docker-compose.yml`; read [Sharing it with other people](#sharing-it-with-other-people) first.
 
 Each release also publishes a ready-built image for x64 and ARM at `ghcr.io/<owner>/kanvas`. To use it instead of building, replace `build: .` in `docker-compose.yml` with `image: ghcr.io/<owner>/kanvas:latest`.
 
@@ -87,43 +75,41 @@ tar -xzf kanvas-<version>-selfhost.tar.gz
 sudo mv kanvas-<version> /opt/kanvas
 sudo cp /opt/kanvas/deploy/kanvas.service /etc/systemd/system/
 sudo systemctl enable --now kanvas
-sudo tailscale serve --bg 3000
 ```
 
-`tailscale serve --bg` survives reboots, so this is a one-time setup. If `which node` isn't `/usr/bin/node`, change `ExecStart` in the service file first. Logs: `journalctl -u kanvas`. To update, replace `/opt/kanvas` with the new release and run `sudo systemctl restart kanvas`; boards in `/var/lib/kanvas` are untouched.
+Kanvas then runs at `http://127.0.0.1:3000`, which only the server itself can open; see [Sharing it with other people](#sharing-it-with-other-people). If `which node` isn't `/usr/bin/node`, change `ExecStart` in the service file first. Logs: `journalctl -u kanvas`. To update, replace `/opt/kanvas` with the new release and run `sudo systemctl restart kanvas`; boards in `/var/lib/kanvas` are untouched.
 
 ## Run it directly with Node
 
 Needs Node 20 or newer.
 
 ```bash
-npm start                       # http://127.0.0.1:3000, or the next free port
-npm start -- --open --tailscale # also open the browser and share it on your tailnet
+npm start             # http://127.0.0.1:3000, or the next free port
+npm start -- --open   # also open the browser
 ```
-
-`--tailscale` runs `tailscale serve --bg <port>` for you. To manage it yourself instead, run `tailscale serve --bg 3000`; `tailscale serve status` shows the address. Opening the local address on the machine itself also works; those changes are recorded without a name.
 
 ## Settings
 
 | Variable or flag | Default | What it does |
 | --- | --- | --- |
 | `PORT` | first free from 3000 | Port to listen on. If set and taken, Kanvas says so and stops |
-| `HOST` | `127.0.0.1` | Address to listen on. Leave it on loopback when using Tailscale |
+| `HOST` | `127.0.0.1` | Address to listen on. The default lets in only the machine Kanvas runs on |
 | `DATA_DIR` | `./data` | Where `board.json` lives |
 | `ALLOWED_HOSTS` | none | Extra names Kanvas answers to, separated by commas, for when you put it behind your own domain |
 | `FILES_DIR` | `files` inside the data folder, if it exists | A folder of pictures that notes can show. Kanvas only reads from it |
 | `IMAGE_HOSTS` | none | Other servers notes may show pictures from, separated by commas, such as `photos.example.com` or `*.example.com` |
-| `TRUST_TAILSCALE_HEADERS` | `true` | Set to `false` to ignore Tailscale identity |
 | `--open` or `OPEN_BROWSER=1` | off | Open the board in the default browser on start |
-| `--tailscale` or `TAILSCALE_SERVE=1` | off | Share it on your tailnet with `tailscale serve` while it runs |
 
-## How sign-in works
+## Sharing it with other people
 
-`tailscale serve` forwards each request from loopback and adds `Tailscale-User-Login` and `Tailscale-User-Name` headers for the person on the other end. Kanvas reads those headers only on loopback connections, so someone who reaches the port another way can't pretend to be someone else. Requests from tagged devices (servers, not people) carry no identity and show as "someone off Tailscale".
+Kanvas has no sign-in. Anyone who can open its address can read, change, and delete every board, and nothing records who did it. That's why it starts out open only to the machine it runs on. To let other people in, pick one:
 
-Kanvas only answers requests addressed to `localhost`, an IP address, or a `.ts.net` name, so a web page can't point its own domain at your machine and reach the board through your browser. If you serve it under another name, list that name in `ALLOWED_HOSTS`.
+- **Your own network.** Set `HOST=0.0.0.0` (in `deploy/kanvas.service` if you use systemd; with Docker, change the port to `"3000:3000"` instead), then open `http://<that machine's IP address>:3000` from another device. Nothing is encrypted, so do this only on a network where you trust everyone.
+- **A VPN or a reverse proxy that handles sign-in.** Point it at `http://127.0.0.1:3000`, have it pass along the original `Host` header, and list the name people type in `ALLOWED_HOSTS`.
 
-Everyone on the tailnet who can reach the machine can edit every board. To limit who can open it, use a Tailscale access rule (ACL or grant) for the `kanvas` machine.
+Don't put Kanvas on the open internet without a sign-in in front of it.
+
+Kanvas only answers requests addressed to `localhost`, an IP address, or a name in `ALLOWED_HOSTS`, so a web page can't point its own domain at your machine and reach the board through your browser.
 
 ## Pictures in notes
 
@@ -149,7 +135,7 @@ The trash lives in `data/board.json` with everything else and is kept until some
 
 ## Not included
 
-Comments, uploading files through the browser, per-board permissions, and undo for edits.
+Sign-in, comments, uploading files through the browser, per-board permissions, and undo for edits.
 
 ## How it's built
 
